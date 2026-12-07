@@ -36,6 +36,28 @@ export function parseHelixJson(text: string): unknown {
   return JSON.parse(text);
 }
 
+/**
+ * HX Edit 3.x pakker .hls/.hlb (og noen .hlx) som et JSON-"envelope":
+ * { compression: { type: "zlib", ... }, encoded_data: "<base64>", ... }.
+ * Denne funksjonen pakker ut payloaden (zlib via DecompressionStream,
+ * tilgjengelig i alle moderne nettlesere) og returnerer faktisk JSON.
+ * Ren JSON (f.eks. .hlx) returneres som før.
+ */
+export async function parseHelixFileText(text: string): Promise<unknown> {
+  const outer = JSON.parse(text) as Record<string, unknown>;
+  const encoded = outer?.encoded_data;
+  const comp = outer?.compression as Record<string, unknown> | undefined;
+  if (typeof encoded === "string" && comp?.type === "zlib") {
+    const bytes = Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0));
+    const stream = new Blob([bytes])
+      .stream()
+      .pipeThrough(new DecompressionStream("deflate"));
+    const buf = await new Response(stream).arrayBuffer();
+    return JSON.parse(new TextDecoder().decode(buf));
+  }
+  return outer;
+}
+
 /** Hent preset-navn fra et .hlx-objekt, tolerant for skjemaendringer. */
 export function getPresetName(preset: unknown): string {
   const p = preset as Record<string, unknown> | null;

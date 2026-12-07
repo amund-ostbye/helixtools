@@ -9,7 +9,7 @@ import {
   findParameters,
   getPresetName,
   kindFromFileName,
-  parseHelixJson,
+  parseHelixFileText,
   serialize,
   setParameterValue,
   type BatchResult,
@@ -45,7 +45,7 @@ export default function HelixEditorApp() {
         continue;
       try {
         const text = await file.text();
-        const json = parseHelixJson(text);
+        const json = await parseHelixFileText(text);
         if (kind === "hls" || kind === "hlb") {
           newSetlist = {
             fileName: file.name,
