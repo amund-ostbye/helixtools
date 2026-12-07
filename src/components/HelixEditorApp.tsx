@@ -5,7 +5,7 @@ import {
   applyBatch,
   collectParameterNames,
   downloadText,
-  extractSetlistEntries,
+  extractSetlistPresets,
   findParameters,
   getPresetName,
   kindFromFileName,
@@ -33,7 +33,7 @@ export default function HelixEditorApp() {
   const paramNames = useMemo(() => collectParameterNames(presets), [presets]);
   const [batchParam, setBatchParam] = useState("Volume");
   const [batchMode, setBatchMode] = useState<"delta" | "set">("delta");
-  const [batchAmount, setBatchAmount] = useState(-3);
+  const [batchAmount, setBatchAmount] = useState(-0.05);
 
   const loadFiles = useCallback(async (files: FileList | File[]) => {
     setError(null);
@@ -47,10 +47,25 @@ export default function HelixEditorApp() {
         const text = await file.text();
         const json = await parseHelixFileText(text);
         if (kind === "hls" || kind === "hlb") {
+          // .hls inneholder faktiske preset-objekter — gjør dem valgbare
+          const embedded = extractSetlistPresets(json);
+          const ids = embedded.map((presetJson) => {
+            const id = nextId();
+            newPresets.push({
+              id,
+              fileName: `${file.name} :: ${getPresetName(presetJson)}`,
+              json: presetJson,
+              dirty: false,
+            });
+            return id;
+          });
           newSetlist = {
             fileName: file.name,
             json,
-            entries: extractSetlistEntries(json),
+            entries: embedded.map((presetJson, i) => ({
+              name: getPresetName(presetJson),
+              presetId: ids[i],
+            })),
           };
         }
         if (kind === "hlx" || kind === "json") {
@@ -149,9 +164,19 @@ export default function HelixEditorApp() {
                   Setlist: {setlist.fileName}
                 </h2>
                 <ol className="mt-2 max-h-48 list-decimal space-y-1 overflow-auto pl-5 text-sm">
-                  {setlist.entries.map((name, i) => (
-                    <li key={i} className="truncate" title={name}>
-                      {name}
+                  {setlist.entries.map((entry, i) => (
+                    <li key={entry.presetId}>
+                      <button
+                        onClick={() => setSelectedId(entry.presetId)}
+                        className={`block w-full truncate rounded px-1 text-left hover:bg-zinc-100 dark:hover:bg-zinc-800 ${
+                          entry.presetId === selectedId
+                            ? "bg-blue-100 dark:bg-blue-900"
+                            : ""
+                        }`}
+                        title={entry.name}
+                      >
+                        {entry.name}
+                      </button>
                     </li>
                   ))}
                   {setlist.entries.length === 0 && (
@@ -222,10 +247,10 @@ export default function HelixEditorApp() {
                     </select>
                   </label>
                   <label className="flex flex-1 flex-col gap-1">
-                    Verdi
+                    Verdi (0–1)
                     <input
                       type="number"
-                      step="0.1"
+                      step="0.01"
                       value={batchAmount}
                       onChange={(e) => setBatchAmount(Number(e.target.value))}
                       className="rounded-lg border border-zinc-300 bg-transparent px-2 py-1.5 dark:border-zinc-700"
@@ -288,9 +313,9 @@ export default function HelixEditorApp() {
                       </span>
                       <input
                         type="range"
-                        min={hit.min ?? -60}
-                        max={hit.max ?? 60}
-                        step="0.1"
+                        min={hit.min ?? 0}
+                        max={hit.max ?? 1}
+                        step="0.01"
                         value={hit.value}
                         onChange={(e) => {
                           setParameterValue(hit, Number(e.target.value));
@@ -301,7 +326,7 @@ export default function HelixEditorApp() {
                       />
                       <input
                         type="number"
-                        step="0.1"
+                        step="0.01"
                         value={hit.value}
                         onChange={(e) => {
                           setParameterValue(hit, Number(e.target.value));

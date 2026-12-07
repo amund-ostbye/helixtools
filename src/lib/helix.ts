@@ -10,10 +10,15 @@ export interface LoadedPreset {
   dirty: boolean;
 }
 
+export interface SetlistEntry {
+  name: string;
+  presetId: string;
+}
+
 export interface LoadedSetlist {
   fileName: string;
   json: unknown;
-  entries: string[]; // navn på presets i rekkefølge
+  entries: SetlistEntry[]; // presets i rekkefølge, koblet til LoadedPreset
 }
 
 export interface ParamHit {
@@ -73,24 +78,29 @@ export function getPresetName(preset: unknown): string {
   return "Ukjent preset";
 }
 
-/** Finn alle setlist-oppføringer (rekkefølge bevart) i en .hls/.hlb-struktur. */
-export function extractSetlistEntries(json: unknown): string[] {
-  const names: string[] = [];
+function looksLikePreset(item: unknown): boolean {
+  return (
+    !!item &&
+    typeof item === "object" &&
+    getPresetName(item) !== "Ukjent preset"
+  );
+}
+
+/**
+ * Finn innebygde presets i en utpakket .hls/.hlb: en array med
+ * preset-lignende objekter (rekkefølge bevart).
+ */
+export function extractSetlistPresets(json: unknown): unknown[] {
   const seen = new Set<unknown>();
+  let found: unknown[] = [];
   const visit = (node: unknown) => {
-    if (!node || typeof node !== "object" || seen.has(node)) return;
+    if (found.length || !node || typeof node !== "object" || seen.has(node))
+      return;
     seen.add(node);
     if (Array.isArray(node)) {
-      // En liste med preset-lignende objekter?
-      const named = node.filter(
-        (item) =>
-          item &&
-          typeof item === "object" &&
-          typeof getPresetName(item) === "string" &&
-          getPresetName(item) !== "Ukjent preset",
-      );
-      if (named.length >= 2) {
-        for (const item of named) names.push(getPresetName(item));
+      const presets = node.filter(looksLikePreset);
+      if (presets.length >= 2) {
+        found = presets;
         return;
       }
       node.forEach(visit);
@@ -99,15 +109,21 @@ export function extractSetlistEntries(json: unknown): string[] {
     for (const v of Object.values(node as Record<string, unknown>)) visit(v);
   };
   visit(json);
-  return names;
+  return found;
 }
 
 /**
- * Finn alle numeriske parametere i et preset ved å gå rekursivt gjennom
- * tone-strukturen. En parameter gjenkjennes som et objekt med numerisk
- * "value" og (vanligvis) tekstlige "name"/"id".
+ * Finn alle parametere i et preset. I .hlx ligger parameterne som direkte
+ * nøkkel–verdi-par på hver block under data.tone (f.eks. "Gain": 0.52),
+ * med normaliserte 0–1 verdier. Nøkler som starter med "@" er metadata
+ * (@model, @enabled, ...) og telles ikke som parametere.
  */
 export function findParameters(preset: unknown): ParamHit[] {
+  const p = preset as Record<string, unknown> | null;
+  const root =
+    p?.data && typeof p.data === "object"
+      ? (p.data as Record<string, unknown>).tone ?? preset
+      : preset;
   const hits: ParamHit[] = [];
   const seen = new Set<unknown>();
   const visit = (node: unknown, path: string) => {
@@ -118,28 +134,23 @@ export function findParameters(preset: unknown): ParamHit[] {
       return;
     }
     const obj = node as Record<string, unknown>;
-    if (typeof obj.value === "number") {
-      const name =
-        typeof obj.name === "string"
-          ? obj.name
-          : typeof obj.id === "string"
-            ? obj.id
-            : path.split(".").pop() ?? "parameter";
-      hits.push({
-        path,
-        name,
-        value: obj.value,
-        min: typeof obj.min === "number" ? obj.min : undefined,
-        max: typeof obj.max === "number" ? obj.max : undefined,
-        parent: obj,
-        key: "value",
-      });
-    }
     for (const [k, v] of Object.entries(obj)) {
-      if (k !== "value") visit(v, path ? `${path}.${k}` : k);
+      if (typeof v === "number" && !k.startsWith("@")) {
+        hits.push({
+          path: path ? `${path}.${k}` : k,
+          name: k,
+          value: v,
+          min: 0,
+          max: 1,
+          parent: obj,
+          key: k,
+        });
+      } else {
+        visit(v, path ? `${path}.${k}` : k);
+      }
     }
   };
-  visit(preset, "");
+  visit(root, "");
   return hits;
 }
 
