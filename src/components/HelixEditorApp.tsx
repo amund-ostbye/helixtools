@@ -164,7 +164,7 @@ export default function HelixEditorApp() {
                   Setlist: {setlist.fileName}
                 </h2>
                 <ol className="mt-2 max-h-48 list-decimal space-y-1 overflow-auto pl-5 text-sm">
-                  {setlist.entries.map((entry, i) => (
+                  {setlist.entries.map((entry) => (
                     <li key={entry.presetId}>
                       <button
                         onClick={() => setSelectedId(entry.presetId)}
@@ -319,8 +319,11 @@ export default function HelixEditorApp() {
                         value={hit.value}
                         onChange={(e) => {
                           setParameterValue(hit, Number(e.target.value));
-                          selected.dirty = true;
-                          setPresets([...presets]);
+                          setPresets((prev) =>
+                            prev.map((p) =>
+                              p.id === selectedId ? { ...p, dirty: true } : p,
+                            ),
+                          );
                         }}
                         className="flex-1"
                       />
@@ -330,8 +333,11 @@ export default function HelixEditorApp() {
                         value={hit.value}
                         onChange={(e) => {
                           setParameterValue(hit, Number(e.target.value));
-                          selected.dirty = true;
-                          setPresets([...presets]);
+                          setPresets((prev) =>
+                            prev.map((p) =>
+                              p.id === selectedId ? { ...p, dirty: true } : p,
+                            ),
+                          );
                         }}
                         className="w-20 rounded-lg border border-zinc-300 bg-transparent px-2 py-1 text-right dark:border-zinc-700"
                       />
